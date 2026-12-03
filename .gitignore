@@ -1,0 +1,8 @@
+/vault/
+/.loci/
+/dist/
+/node_modules/
+/release/
+/renderer/sounds/
+/.agents/
+/docs/handoffs/

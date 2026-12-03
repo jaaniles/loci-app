@@ -1,0 +1,27 @@
+# Visual design research for Loci
+
+## Design systems
+
+Apple places Liquid Glass in the navigation and controls layer and gives thicker materials priority where text competes with the background. For Loci, try a restrained frost on the floating search bar and transient controls. Keep note faces and the writing surface matte so the board can carry atmosphere while the editor supports sustained reading. [Apple Human Interface Guidelines on materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+
+Material 3 pairs surface colors with dedicated foreground colors and assigns accent colors by emphasis. Use those roles to keep text, selection, and landmarks legible across themes. Its standard spring scheme settles with minimal bounce, a useful starting point for cluster movement. [Material 3 color roles](https://m3.material.io/styles/color/the-color-system/), [Material 3 motion physics](https://m3.material.io/styles/motion)
+
+Fluent 2 distinguishes opaque Mica for enduring surfaces from frosted Acrylic for transient menus. Windows documents GPU and power costs for Acrylic, along with solid fallbacks. Use a static, softly tinted gradient for the canvas fog. Limit live background blur to a small overlay and give it a matching solid fallback. Static fog has low implementation effort and med visual impact. Live blur over the moving canvas has med performance risk until measured on the target machine. [Fluent 2 materials](https://fluent2.microsoft.design/material), [Microsoft Acrylic guidance](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic)
+
+## Evidence board and landmarks
+
+Remedy’s GDC slides show investigation questions, evidence cards, and red threads on Saga’s Case Board. Its Alan Wake 2 update notes describe clues attached to solved questions and a separate Case Cabinet. In Loci, a fixed landmark can hold an unresolved question with options, notes and decisions around it. Reveal explicit Markdown references around the focused item so the evidence trail stays readable on a dense board. Proximity can suggest related work, with a visible line and label reserved for an authored relationship. [Remedy’s GDC talk on the Case Board](https://media.gdcvault.com/gdc2024/Slides/GDC%2Bslide%2Bpresentations/Simon_Wasselin_Making%2BLinear%2BStory.pdf), [Remedy’s Alan Wake 2 release notes](https://www.alanwake.com/story/alan-wake-2-update-notes/)
+
+Obsidian Canvas documents spatial arrangement, groups, and explicit connections for file-backed notes. Microsoft Research’s Data Mountain study found a retrieval advantage in its specific experiment with user-placed documents on a surface with passive landmarks. Treat that as motivation to preserve landmark world coordinates and reopen at the last view. At overview zoom, keep landmark names and group outlines visible. Reveal note titles and excerpts as the view moves closer. [Obsidian Canvas](https://obsidian.md/help/plugins/canvas), [Microsoft Research Data Mountain](https://www.microsoft.com/en-us/research/publication/data-mountain-using-spatial-memory-for-document-management/)
+
+## Cluster motion and fog
+
+Let the soft group outlines coalesce and separate when membership changes. Keep landmarks fixed, keep the active writing surface stable, and let a dragged note track the pointer directly. Use separate join and leave thresholds so a drag near a boundary produces a stable preview. Allow a new gesture to interrupt the transition. At rest, hold the fog, contours, and labels still. In reduced-motion mode, apply the final geometry immediately and use a brief emphasis change if feedback is needed. Coalescing outlines have med implementation effort and high visual impact. Automatically moving document positions carries high orientation risk, so test whether the contour alone communicates regrouping first. [Apple Human Interface Guidelines on motion](https://developer.apple.com/design/human-interface-guidelines/motion), [W3C animation from interactions](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions)
+
+## Palette references
+
+Flexoki uses warm-neutral `#1C1B1A` as a secondary dark background for reading and writing. VS Code's Dark Modern theme uses `#1F1F1F` behind editor text. Both informed the neutral reading surfaces. Blued steel and oxidized iron informed the two starting region hues. The [color bible](../COLOR_BIBLE.md) records the accepted values, derivation rules and measured contrast. [Flexoki palette](https://stephango.com/flexoki#base-color) · [VS Code theme source](https://github.com/microsoft/vscode/blob/main/extensions/theme-defaults/themes/dark_modern.json) · [Material 3 color roles](https://developer.android.com/codelabs/jetpack-compose-theming)
+
+## Label density and type
+
+Esri varies label visibility by map scale. Apply that principle to the writing map. Keep region names visible in the overview, reveal titles at working zoom and allow one line of preview on a focused note when there is room. Give the active title priority when labels collide. Preserve note positions throughout. Start with Segoe UI at 21 px semibold for regions, 16 px medium for titles and 14 px regular for previews at normal Windows scaling. Check the hierarchy while reversing zoom and at the writer's display scaling. [Esri basemap guidance](https://doc.esri.com/en/accessibility/latest/data-visualization/basemaps.html) · [Apple typography](https://developer.apple.com/design/human-interface-guidelines/typography)

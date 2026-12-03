@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; media-src 'self'; font-src 'self'; style-src 'self' 'nonce-loci-note-editor'; script-src 'self'">
+    <title>Loci</title>
+    <link rel="icon" type="image/svg+xml" href="../loci-dark.svg" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/svg+xml" href="../loci-light.svg" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="../dist/ui-sounds.js" defer></script>
+    <script src="../dist/note-markdown.js" defer></script>
+    <script src="../dist/map-model.js" defer></script>
+    <script src="../dist/map-notes.js" defer></script>
+    <script src="../dist/map-colors.js" defer></script>
+    <script src="../dist/map-board-layout.js" defer></script>
+    <script src="../dist/map-clusters.js" defer></script>
+    <script src="../dist/map-material.js" defer></script>
+    <script src="../dist/map-fixture.js" defer></script>
+    <script src="../dist/link-routing.js" defer></script>
+    <script src="../dist/map-snapping.js" defer></script>
+    <script src="../dist/note-editor.js" defer></script>
+    <script src="../dist/confirm-prompt.js" defer></script>
+    <script src="../dist/deletion-pile.js" defer></script>
+    <script src="../dist/world-navigator.js" defer></script>
+    <script src="../dist/map.js" defer></script>
+  </head>
+  <body>
+    <main id="map" aria-label="Loci note map" tabindex="-1">
+      <canvas id="map-material" aria-hidden="true" hidden></canvas>
+      <canvas id="map-drawing" aria-hidden="true"></canvas>
+      <div id="map-labels"></div>
+      <div id="image-drop-ghost" aria-hidden="true" hidden></div>
+      <div id="map-tools">
+        <button id="open-worlds" type="button" popovertarget="world-switcher" hidden>
+          <span>World</span><span id="current-world"></span><span class="world-chevron" aria-hidden="true"></span>
+        </button>
+        <section id="world-switcher" popover aria-label="World switcher">
+          <ul id="world-list" aria-label="Worlds"></ul>
+        </section>
+      </div>
+      <div id="map-favorites">
+        <button id="open-favorites" type="button" popovertarget="favorites-menu" hidden>
+          <span aria-hidden="true">★</span> Favorites
+        </button>
+        <section id="favorites-menu" popover aria-label="Favorites">
+          <p id="favorites-empty">Star an open note to add it here.</p>
+          <ul id="favorites-list" aria-label="Favorite notes" hidden></ul>
+        </section>
+        <p id="map-status" role="status" hidden></p>
+        <p id="snap-status" role="status"></p>
+      </div>
+      <div id="thread-controls" hidden>
+        <p id="thread-instruction" role="status"></p>
+        <button id="cancel-thread" type="button" aria-keyshortcuts="Escape">Cancel</button>
+      </div>
+      <div id="thread-actions" role="group" aria-label="Selected thread" hidden>
+        <div id="selected-thread"></div>
+        <button id="disconnect-thread" class="destructive" aria-describedby="selected-thread" type="button">Disconnect</button>
+      </div>
+      <nav id="map-zoom" aria-label="Map navigation">
+        <output id="map-scale" aria-label="Map zoom" aria-live="off"></output>
+        <button type="button" data-zoom="overview">Overview</button>
+        <button type="button" data-zoom="limbo">Limbo</button>
+      </nav>
+      <div id="map-actions" role="group" aria-label="Map actions" hidden>
+        <textarea id="capture-input" aria-label="Type to start a note" tabindex="-1" spellcheck="false"></textarea>
+        <button id="new-note" type="button">New note</button>
+        <button id="new-headline" type="button">Add headline</button>
+        <button id="new-image" type="button" hidden>Add image</button>
+        <button id="edit-board" type="button" aria-haspopup="dialog" hidden>Name board…</button>
+        <button id="board-autolayout" type="button" aria-pressed="false" hidden>Autolayout</button>
+      </div>
+      <dialog id="board-identity" class="map-dialog" aria-labelledby="board-identity-title">
+        <h1 id="board-identity-title">Board identity</h1>
+        <form id="board-identity-form">
+          <label for="board-name">Board name</label>
+          <input id="board-name" type="text" maxlength="80" required autocomplete="off" autofocus>
+          <label for="board-color">Board color</label>
+          <input id="board-color" type="color" value="#353c43" list="board-colors">
+          <datalist id="board-colors">
+            <option value="#353c43">Steel</option><option value="#403634">Iron brown</option>
+            <option value="#3d3941">Muted violet</option><option value="#303b3d">Blue green</option>
+          </datalist>
+          <label for="board-anchor">Anchor note</label>
+          <select id="board-anchor"></select>
+          <p id="board-save-status" role="status"></p>
+          <footer>
+            <button id="cancel-board" type="button">Cancel</button>
+            <button id="save-board" type="submit">Save board</button>
+          </footer>
+        </form>
+      </dialog>
+      <input id="map-image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+      <section id="open-note" aria-labelledby="open-note-title" tabindex="-1" hidden>
+        <h1 id="open-note-title"></h1>
+        <p id="open-note-body"></p>
+        <textarea id="note-title-input" rows="1" aria-label="Note title"></textarea>
+        <div id="headline-options" hidden>
+          <div class="headline-size">
+            <label for="headline-scale">Size</label>
+            <output id="headline-scale-value" for="headline-scale">100%</output>
+            <input id="headline-scale" type="range" min="50" max="300" value="100">
+          </div>
+          <fieldset class="headline-colors">
+            <legend>Color</legend>
+            <label data-headline-color="ivory" title="Board color"><input type="radio" name="headline-color" value="ivory" aria-label="Board color" checked></label>
+            <label data-headline-color="clay" title="Clay"><input type="radio" name="headline-color" value="clay" aria-label="Clay"></label>
+            <label data-headline-color="steel" title="Steel"><input type="radio" name="headline-color" value="steel" aria-label="Steel"></label>
+            <label data-headline-color="ash" title="Ash"><input type="radio" name="headline-color" value="ash" aria-label="Ash"></label>
+          </fieldset>
+          <label class="headline-overview"><input id="headline-overview" type="checkbox" checked> Show title in overview</label>
+        </div>
+        <img id="note-image-preview" hidden>
+        <div id="note-image-location" role="group" aria-label="Image file" hidden>
+          <input id="note-image-path" type="text" readonly aria-label="Image file location" spellcheck="false">
+          <button id="copy-note-image-path" type="button">Copy path</button>
+          <button id="reveal-note-image" type="button">Show in Explorer</button>
+        </div>
+        <div id="note-editor"></div>
+        <footer class="note-footer">
+          <div class="note-actions" role="group" aria-label="Note actions">
+            <button id="favorite-note" class="note-icon-button" type="button" aria-label="Favorite note" aria-pressed="false" hidden>☆</button>
+            <button id="open-in-code" class="note-icon-button" type="button" aria-label="Open in VS Code" title="Open in VS Code">
+              <!-- Visual Studio Code stable icon from https://code.visualstudio.com/brand. -->
+              <img src="./vscode.svg" alt="" draggable="false">
+            </button>
+            <button id="add-note-image" class="note-icon-button" type="button" aria-label="Add image…" title="Add image…">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+                <circle cx="5" cy="5.5" r="1"/>
+                <path d="m2 11 3.5-3 2 1.5 2.5-3 4 4.5"/>
+              </svg>
+            </button>
+            <input id="note-image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+            <button id="connect-note" class="note-icon-button" type="button" aria-label="Connect" title="Connect" hidden>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" focusable="false">
+                <path d="M6 5.5 8.5 3a3.2 3.2 0 0 1 4.5 4.5L10.5 10m0-4.5L6 10m4 .5L7.5 13A3.2 3.2 0 0 1 3 8.5L5.5 6"/>
+              </svg>
+            </button>
+            <details id="note-threads" hidden>
+              <summary>Disconnect</summary>
+              <div id="note-thread-list" class="note-action-menu"></div>
+            </details>
+            <details id="note-typography" hidden>
+              <summary>Type</summary>
+              <div class="note-action-menu">
+                <label>Font
+                  <select id="note-font">
+                    <option value="open-sans">Open Sans</option>
+                    <option value="georgia">Georgia</option>
+                  </select>
+                </label>
+                <label>Text size (px)
+                  <input id="note-text-size" type="number" step="1">
+                </label>
+              </div>
+            </details>
+            <details id="more-note-actions" hidden>
+              <summary aria-label="More note actions" title="More note actions">···</summary>
+              <div class="note-action-menu">
+                <button id="delete-note" class="destructive" type="button" aria-keyshortcuts="Delete">Delete…</button>
+              </div>
+            </details>
+          </div>
+          <p id="note-save-status" role="status"></p>
+        </footer>
+      </section>
+      <dialog id="settings" class="map-dialog" aria-labelledby="settings-title" aria-keyshortcuts="Escape">
+        <header>
+          <h1 id="settings-title">Settings</h1>
+          <button id="close-settings" type="button" autofocus>Back to map</button>
+        </header>
+        <div class="settings-actions">
+          <button id="settings-create-note" type="button">Create a note</button>
+          <button id="open-deletion-pile" type="button" aria-haspopup="dialog" disabled>Deletion pile</button>
+          <button id="exit-loci" type="button">Quit Loci</button>
+        </div>
+        <label id="snap-setting">
+          <input id="snap-toggle" type="checkbox" aria-keyshortcuts="Control+Shift+G">
+          <span>Snapping</span>
+          <kbd>Ctrl+Shift+G</kbd>
+        </label>
+        <label id="styling-setting">
+          <input id="styling-toggle" type="checkbox">
+          <span>Note styling controls</span>
+        </label>
+        <label id="sound-setting">
+          <input id="sound-toggle" type="checkbox">
+          <span>Sound</span>
+        </label>
+        <label id="sound-volume-setting">
+          <span>Volume</span>
+          <input id="sound-volume" type="range" min="0" max="100" step="5">
+          <output id="sound-volume-value" for="sound-volume"></output>
+        </label>
+        <label id="typing-sound-setting">
+          <input id="typing-sound-toggle" type="checkbox">
+          <span>Typing sound</span>
+        </label>
+        <section id="world-tools" aria-labelledby="world-tools-title" hidden>
+          <h2 id="world-tools-title">World tools</h2>
+          <p id="world-tools-current"><span>Current World</span> <strong id="managed-world-name"></strong></p>
+          <div class="world-actions">
+            <button id="new-world" type="button" aria-label="New World">New…</button>
+            <button id="rename-world" type="button">Rename…</button>
+            <button id="delete-world" class="destructive" type="button">Delete…</button>
+          </div>
+          <form id="world-name-form" aria-label="Name World" hidden>
+            <label for="world-name">World name</label>
+            <input id="world-name" type="text" required maxlength="80" autocomplete="off">
+            <button id="cancel-world-name" type="button">Cancel</button>
+            <button id="save-world-name" type="submit">Create World</button>
+          </form>
+          <p id="world-status" role="status"></p>
+        </section>
+      </dialog>
+      <dialog id="deletion-pile" class="map-dialog" aria-labelledby="deletion-pile-title">
+        <header>
+          <h1 id="deletion-pile-title">Deletion pile</h1>
+          <button id="close-deletion-pile" type="button" autofocus>Back to settings</button>
+        </header>
+        <ul id="deleted-notes" aria-label="Deleted notes"></ul>
+        <p id="deletion-pile-status" role="status"></p>
+        <footer>
+          <button id="empty-deletion-pile" class="destructive" type="button" disabled>Empty deletion pile…</button>
+        </footer>
+      </dialog>
+    </main>
+  </body>
+</html>
