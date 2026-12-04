@@ -37,6 +37,8 @@ interface NoteGesture extends PlacementGesture {
   note: MapNote;
   position: Point;
   editTitle: boolean;
+  // The checkbox of a list item pressed at the start of the gesture.
+  toggleItem?: number;
   wasSelected: boolean;
   region: MapRegion | undefined;
   targetBoard?: MapCluster;
@@ -53,6 +55,8 @@ interface ResizeGesture extends GestureBase {
   passageSize?: NoteImageSize;
   // The face before a side drag, restored when the drag is canceled.
   face: MapNoteFace;
+  // A shape resizes its own width and height instead of its scale.
+  shapeSize?: NoteImageSize;
   width?: number;
   position: Point;
   targets: LinkRect[];
@@ -132,6 +136,7 @@ interface NoteCard {
   heading: HTMLElement;
   excerpt: HTMLElement;
   image: HTMLImageElement;
+  detail: HTMLElement;
 }
 
 type ImageDropTarget = MapNote | "editor" | "map";
@@ -392,7 +397,8 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
   const confirmPrompt = mountConfirmPrompt(board);
   window.lociPrompts?.onConfirm(prompt => confirmPrompt.ask(prompt));
   const noteCards = new Map(fixture.notes.map(note => [note, makeNoteCard(note)]));
-  const editor = notes && window.mountLociNoteEditor?.(notePanel, notes, updateMarkdown, showLayoutStatus);
+  const editor = notes && window.mountLociNoteEditor?.(notePanel, notes, updateMarkdown, showLayoutStatus,
+    () => [...new Set(fixture.notes.flatMap(note => note.face.color ? [note.face.color] : []))]);
   const inlineObserver = new ResizeObserver(() => {
     if (!inlineEdit || inlineEdit.height === notePanel.offsetHeight) return;
     inlineEdit.height = notePanel.offsetHeight;
@@ -445,7 +451,10 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     image.hidden = true;
     image.draggable = false;
     image.className = "map-note-image";
-    label.append(image, heading, excerpt);
+    const detail = document.createElement("span");
+    detail.className = "map-note-detail";
+    detail.hidden = true;
+    label.append(image, heading, excerpt, detail);
     label.addEventListener("click", event => {
       if (event.detail === 0) return activateNote(note);
     });
@@ -503,7 +512,7 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     element.append(label, frame, passageToggle);
     labels.append(element);
     const card = {
-      element, label, handles, connection, resizeHandle, widthHandle, passageToggle, heading, excerpt, image,
+      element, label, handles, connection, resizeHandle, widthHandle, passageToggle, heading, excerpt, image, detail,
     };
     syncNoteFace(note, card);
     return card;
@@ -600,6 +609,7 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
   function syncNoteFace(note: MapNote, card: NoteCard): void {
     const { kind, heading, excerpt, excerptRows, passage, image, imageHeight, headlineStyle } = note.face;
     card.label.dataset.kind = kind;
+    card.element.dataset.kind = kind;
     if (note.mapWidth === undefined && !(gesture?.kind === "resize" && gesture.note === note && gesture.width)) {
       delete card.label.dataset.fixedWidth;
     } else {
@@ -644,6 +654,80 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     card.heading.style.webkitLineClamp = kind === "headline" && excerptRows > 2 ? String(excerptRows) : "";
     card.image.style.height = (shown ? passageImageHeight(image, width) : imageHeight) + "px";
     if (!image) showLocalNoteImage(card.image, undefined, notes);
+    syncBlockFace(note.face, card);
+  }
+
+  // Colors, lists, shapes and tags draw from their own settings instead of an excerpt.
+  function syncBlockFace(face: MapNoteFace, card: NoteCard): void {
+    const { label, detail, heading } = card;
+    for (const property of ["--item-fill", "--item-ink", "--item-stroke", "--item-stroke-width"]) label.style.removeProperty(property);
+    detail.replaceChildren();
+    detail.hidden = true;
+    detail.style.height = "";
+    const fill = face.color ?? face.shapeStyle?.fill ?? face.tagStyle?.color;
+    if (fill) {
+      label.style.setProperty("--item-fill", fill);
+      label.style.setProperty("--item-ink", inkOnColor(fill));
+    }
+    if (face.kind === "color") {
+      detail.hidden = false;
+      detail.style.height = face.imageHeight + "px";
+    } else if (face.kind === "shape" && face.shapeStyle) {
+      label.style.setProperty("--item-stroke", face.shapeStyle.stroke);
+      label.style.setProperty("--item-stroke-width", face.shapeStyle.strokeWidth + "px");
+      label.dataset.shape = face.shapeStyle.shape;
+      heading.style.webkitLineClamp = String(Math.max(1, Math.floor((face.height - 8) / 22)));
+    } else if (face.kind === "list" && face.list) {
+      heading.style.webkitLineClamp = String(Math.max(1, face.excerptRows));
+      detail.hidden = false;
+      const counters: number[] = [];
+      face.list.items.forEach((item, index) => {
+        const row = document.createElement("span");
+        row.className = "map-list-row";
+        row.style.setProperty("--depth", String(item.depth));
+        const marker = document.createElement("span");
+        marker.className = "map-list-marker";
+        counters.length = item.depth + 1;
+        counters[item.depth] = (counters[item.depth] ?? 0) + 1;
+        if (face.list!.style === "checks") {
+          marker.classList.add("map-list-check");
+          marker.dataset.index = String(index);
+          marker.setAttribute("aria-hidden", "true");
+          if (item.checked) row.dataset.checked = "";
+        } else {
+          marker.textContent = face.list!.style === "numbers" ? `${counters[item.depth]}.` : ["•", "◦", "▪", "–"][item.depth];
+        }
+        const text = document.createElement("span");
+        text.className = "map-list-text";
+        text.textContent = item.text;
+        row.append(marker, text);
+        detail.append(row);
+      });
+    }
+    if (face.kind !== "shape") delete label.dataset.shape;
+  }
+
+  // A click on a checklist box on the map checks or unchecks that item.
+  async function toggleListItem(note: MapNote, index: number): Promise<void> {
+    const list = note.face.list;
+    if (!notes || !note.id || !list?.items[index]) return;
+    const parts = splitNoteMarkdown(note.body);
+    const items = list.items.map((item, position) => position === index ? { ...item, checked: !item.checked } : item);
+    const markdown = writeListMarkdown(parts, parts.title, { ...list, items });
+    if (!markdown) return;
+    const base = note.body;
+    updateMarkdown(note.id, markdown);
+    uiSounds.play("toggle");
+    try {
+      const result = await notes.save(note.id, base, markdown);
+      if (result.kind === "conflict") {
+        if (result.markdown !== null) updateMarkdown(note.id, result.markdown);
+        showLayoutStatus(`The note changed on disk. Your edits were saved to ${result.recoveryPath}`);
+      }
+    } catch {
+      updateMarkdown(note.id, base);
+      showLayoutStatus("The list could not be saved.");
+    }
   }
 
   function labelFor(note: MapNote): HTMLButtonElement {
@@ -1238,13 +1322,20 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
         noteCards.get(note)!.element.dataset.editing = "";
         inlineObserver.observe(notePanel, { box: "border-box" });
         boardSnap = undefined;
+      } else if (isBlockKind(note.face.kind)) {
+        // Keep the item in view at its current size so each change shows on the map beside the panel.
+        const scale = Math.max(camera.scale, boardScale(viewport.x));
+        const size = mapNoteSize(note);
+        const left = Math.max(24, viewport.x * 0.36 - (size.width * scale) / 2 - 12);
+        const target = cameraAt(note.position, { x: left + size.width * scale / 2, y: viewport.y / 2 }, scale);
+        if (!created || note.inLimbo || Math.abs(target.x - camera.x) > viewport.x * 0.2 || scale !== camera.scale) guideCamera(target);
       } else if (!created || note.inLimbo) {
         guideCamera(cameraAt(note.position, center(), openNoteScale));
       }
       positionEditor();
       const placement = created ? savedNotePlacement(note) : undefined;
       editor.open({ id: note.id, markdown: note.body }, placement ? {
-        kind: note.face.kind === "headline" ? "headline" : "note",
+        kind: captureKind(note.face.kind),
         placementFor(markdown) {
           return placement.inLimbo ? { ...placement, ...firstLimboPosition(fixture.notes, mapNoteFace(markdown)) } : placement;
         },
@@ -1388,7 +1479,7 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     const envelope = noteEnvelope(items);
     const middle = { x: envelope.x + envelope.width / 2, y: envelope.y + envelope.height / 2 };
     const text = items.filter(note => note.face.kind !== "photo")
-      .map(note => notePassageText(note.body).trim()).filter(Boolean).join("\n\n");
+      .map(note => noteCopyText(note.body)).filter(Boolean).join("\n\n");
     const copied: ClipboardNote[] = items.map(note => {
       const { mapScale, mapWidth, mapPassage, mapTextStyle } = savedNotePlacement(note);
       return {
@@ -1448,6 +1539,14 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     const anchor = screenPoint(camera, openedNote.position);
     const halfWidth = notePanel.offsetWidth / 2;
     const halfHeight = notePanel.offsetHeight / 2;
+    if (isBlockKind(openedNote.face.kind)) {
+      // Colors, lists, shapes and tags open beside the item instead of over it.
+      const bounds = mapNoteBounds(openedNote);
+      const corner = screenPoint(camera, bounds);
+      const right = corner.x + bounds.width * camera.scale + 24 + halfWidth;
+      const left = corner.x - 24 - halfWidth;
+      anchor.x = right + halfWidth + 16 <= viewport.x ? right : left - halfWidth >= 16 ? left : anchor.x;
+    }
     notePanel.style.left = `${Math.min(viewport.x - halfWidth - 16, Math.max(halfWidth + 16, anchor.x))}px`;
     notePanel.style.top = `${Math.min(viewport.y - halfHeight - 38, Math.max(halfHeight + 16, anchor.y))}px`;
   }
@@ -1940,7 +2039,7 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     }
     drawSnapGuides();
     for (const note of fixture.notes) {
-      const { element, label, image, heading, excerpt } = noteCards.get(note)!;
+      const { element, label, image, heading, excerpt, detail } = noteCards.get(note)!;
       const ink = boardInk.get(note);
       if (ink) element.dataset.boardInk = ink;
       else delete element.dataset.boardInk;
@@ -1996,8 +2095,10 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
         showMapText(heading, headline
           ? (showMapDetail || headline.showInOverview) && textScale * headline.scale / 100 >= headlineTitleScale
           : readableScale >= (passage ? thresholds.passage.title : thresholds.excerpt.title));
+        if (note.face.kind === "list") showMapText(detail, textScale >= thresholds.excerpt.title);
         showMapText(excerpt, readableScale >= (passage ? thresholds.passage.body
-          : note.face.kind === "line" ? thresholds.line : thresholds.excerpt.body));
+          : note.face.kind === "line" ? thresholds.line
+          : note.face.kind === "color" ? thresholds.excerpt.title : thresholds.excerpt.body));
         if (passage && note.face.image) image.style.height = `${passageImageHeight(note.face.image, passage.width)}px`;
         const islandLayer = note.region ? layer.get(note.region) : undefined;
         // The selected card sits above its neighbors so their faces never cover its handles.
@@ -2038,13 +2139,17 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     if (!notes || imageDrop || gesture || closingNote || threadSelection?.saving || disconnecting
       || settingsDialog.open || pileDialog.open || boardDialog.open || confirmPrompt.isOpen() || board.querySelector("#world-switcher:popover-open")) return;
     if (openedNote) {
-      if (openedNote.face.kind !== "headline" && editor && target instanceof Node && notePanel.contains(target)) return "editor";
+      if (acceptsImages(openedNote) && editor && target instanceof Node && notePanel.contains(target)) return "editor";
       return;
     }
     if (isMapSurface(target)) {
       const note = noteAtTarget(target);
-      if (note?.face.kind !== "headline") return note ?? "map";
+      if (!note || acceptsImages(note)) return note ?? "map";
     }
+  }
+
+  function acceptsImages(note: MapNote): boolean {
+    return note.face.kind !== "headline" && !isBlockKind(note.face.kind);
   }
 
   function highlightImageDrop(target: ImageDropTarget | undefined): void {
@@ -2283,6 +2388,31 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     commitNoteDimensions(note, position ?? resizedNotePosition(previous, mapNoteSize(note)));
   }
 
+  async function commitShapeSize(note: MapNote, size: NoteImageSize, position: Point, previousFace: MapNoteFace): Promise<void> {
+    const parts = splitNoteMarkdown(note.body);
+    if (!notes || !parts.shapeStyle) return;
+    const base = note.body;
+    const previousPosition = note.position;
+    const markdown = writeShapeMarkdown(parts, parts.title, { ...parts.shapeStyle, ...size });
+    note.body = markdown;
+    refreshMapNoteFace(note);
+    syncNoteFace(note, noteCards.get(note)!);
+    commitNoteDimensions(note, position);
+    try {
+      const result = await notes.save(note.id, base, markdown);
+      if (result.kind === "conflict") {
+        if (result.markdown !== null) updateMarkdown(note.id, result.markdown);
+        showLayoutStatus(`The note changed on disk. Your edits were saved to ${result.recoveryPath}`);
+      }
+    } catch {
+      note.body = base;
+      note.face = previousFace;
+      syncNoteFace(note, noteCards.get(note)!);
+      commitNoteDimensions(note, previousPosition);
+      showLayoutStatus("The shape size could not be saved.");
+    }
+  }
+
   function commitPassage(note: MapNote, passage: MapPassage, measured?: NoteImageSize, position?: Point): void {
     const previous = mapNoteBounds(note);
     note.mapPassage = passage;
@@ -2312,7 +2442,26 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     const dx = (pointer.x - drag.startPoint.x) * (handle.endsWith("w") ? -1 : 1);
     const useSnapping = snapping && !drag.skipSnapping;
     const card = noteCards.get(note)!;
-    if (handle === "w" || handle === "e") {
+    const shapeStyle = drag.face.shapeStyle;
+    if (shapeStyle) {
+      // Shapes take a new width and height. A square or circle keeps equal sides.
+      const scale = drag.scale;
+      const dy = (pointer.y - drag.startPoint.y) * (handle.startsWith("n") ? -1 : 1);
+      const sideways = handle === "w" || handle === "e";
+      const clampSide = (value: number) => Math.min(maxShapeSize, Math.max(minShapeSize, Math.round(value / scale)));
+      let next: NoteImageSize;
+      if (shapeStyle.shape === "rectangle") {
+        next = { width: clampSide(width + dx), height: sideways ? shapeStyle.height : clampSide(height + dy) };
+      } else {
+        const ratio = sideways ? 1 + dx / width : 1 + (dx * width + dy * height) / (width ** 2 + height ** 2);
+        const side = clampSide(width * ratio);
+        next = { width: side, height: side };
+      }
+      if (next.width === drag.shapeSize?.width && next.height === drag.shapeSize.height) return;
+      drag.shapeSize = next;
+      note.face = { ...drag.face, ...next, shapeStyle: { ...shapeStyle, ...next } };
+      syncNoteFace(note, card);
+    } else if (handle === "w" || handle === "e") {
       const scale = drag.scale;
       const [min, max] = drag.passageSize ? [minPassageWidth, maxPassageWidth] : [minMapWidth, maxMapWidth];
       const rawWidth = width + dx;
@@ -2547,6 +2696,9 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
           if (wasInLimbo || inside) reflowLimbo();
           commitNoteMoves([completed.note]);
         }
+      } else if (commit && completed.toggleItem !== undefined && !threadSelection) {
+        labelFor(completed.note).focus({ preventScroll: true });
+        void toggleListItem(completed.note, completed.toggleItem);
       } else if (commit) {
         // The first click selects. A click on the selected item opens it, like the second click of a double-click.
         if (threadSelection || completed.wasSelected) {
@@ -2563,7 +2715,9 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
       card.element.classList.remove("is-resizing");
       const { note, passageSize, width, handle } = completed;
       const sideways = handle === "w" || handle === "e";
-      if (commit && completed.moved) {
+      if (commit && completed.moved && completed.shapeSize) {
+        void commitShapeSize(note, completed.shapeSize, completed.position, completed.face);
+      } else if (commit && completed.moved) {
         if (!sideways) commitNoteScale(note, completed.scale, completed.position);
         else if (passageSize && passageSize.width !== note.passageSize?.width) {
           commitPassage(note, { width: passageSize.width, shown: true }, passageSize, completed.position);
@@ -2657,6 +2811,8 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
           gesture = {
             ...placement, kind: "note", offset: grabOffset(last, note.position), note, position: note.position,
             region: note.region, editTitle: event.target === card.heading, wasSelected,
+            toggleItem: event.target instanceof HTMLElement && event.target.classList.contains("map-list-check")
+              ? Number(event.target.dataset.index) : undefined,
           };
         }
       } else {
@@ -2764,8 +2920,8 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     transition = undefined;
     boardSnap = undefined;
     hoverPoint = undefined;
-    const insetX = Math.min(124, viewport.x / 2);
-    const insetY = Math.min(96, viewport.y / 2);
+    const insetX = Math.min(156, viewport.x / 2);
+    const insetY = Math.min(140, viewport.y / 2);
     actions.style.left = `${Math.min(viewport.x - insetX, Math.max(insetX, pointer.x))}px`;
     actions.style.top = `${Math.min(viewport.y - insetY, Math.max(insetY, pointer.y))}px`;
     actions.hidden = false;
@@ -2885,10 +3041,10 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
     position: Point, region?: MapRegion, markdown = "", inLimbo = !region, kind: NoteCapture["kind"] = "note",
     targetBoard?: MapCluster,
   ): void {
-    const headline = kind === "headline";
+    const template = captureTemplate(kind);
     openNote({
-      id: "", title: headline ? "Untitled headline" : "Untitled note", body: markdown,
-      face: headline ? mapNoteFace(headlineFrontMatter) : blankMapFace, position, region, inLimbo: inLimbo ? true : undefined,
+      id: "", title: kind === "note" ? "Untitled note" : `Untitled ${mapItemTypes[kind].toLowerCase()}`, body: markdown,
+      face: template ? mapNoteFace(template) : blankMapFace, position, region, inLimbo: inLimbo ? true : undefined,
     }, true, camera, targetBoard);
     redraw();
   }
@@ -2898,7 +3054,7 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
   // Save the open note and start a fresh one under it, left-aligned, on the same board.
   async function captureNextLine(): Promise<void> {
     const note = openedNote;
-    if (!note || inlineEdit || closingNote || note.face.kind === "headline") return;
+    if (!note || inlineEdit || closingNote || !acceptsImages(note)) return;
     if (!await closeNote() || !noteCards.has(note)) return;
     if (note.inLimbo) {
       captureNote(firstLimboPosition(fixture.notes));
@@ -3200,6 +3356,9 @@ function mountMap(board: HTMLElement, bridge: PrototypeLayoutBridge | undefined,
 
   newNoteButton.addEventListener("click", () => beginCapture());
   newHeadlineButton.addEventListener("click", () => beginCapture("", "headline"));
+  for (const kind of ["list", "color", "shape", "tag"] as const) {
+    board.querySelector<HTMLButtonElement>(`#new-${kind}`)?.addEventListener("click", () => beginCapture("", kind));
+  }
   newImageButton.addEventListener("click", () => {
     if (!captureMenu || imageDrop) return;
     imagePickerPoint = capturePoint(captureMenu);

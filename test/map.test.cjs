@@ -1853,7 +1853,7 @@ test("keeps each readable map text visible across zoom and replaces smaller text
     }),
   });
   const card = id => map.notes.find(label => label.parent.dataset.note === id);
-  const state = id => card(id).children.slice(1).map(text =>
+  const state = id => card(id).children.slice(1, 3).map(text =>
     text.hidden ? "empty" : text.dataset.skeleton === undefined ? "text" : "skeleton");
   const zoomTo = scale => {
     const deltaY = -Math.log(scale / map.zoom()) / 0.0015;
