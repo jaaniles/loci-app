@@ -160,7 +160,7 @@ interface NotesBridge {
 }
 
 interface NoteCapture {
-  kind: "note" | "headline";
+  kind: "note" | "headline" | "color" | "list" | "shape" | "tag";
   placementFor(markdown: string): NotePlacement;
   onCreated(note: StoredNote, placement: NotePlacement): void;
   onDiscard(): void;
@@ -211,5 +211,6 @@ interface Window {
     notes: NotesBridge,
     onMarkdown: (id: string, markdown: string) => void,
     onStatus: (message: string) => void,
+    palette?: () => string[],
   ) => NoteEditor;
 }
